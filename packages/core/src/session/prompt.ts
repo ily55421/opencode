@@ -37,7 +37,8 @@ export const prepare = Effect.fn("SessionPrompt.prepare")(function* (request: {
   input: Input
 }) {
   const fs = yield* FSUtil.Service
-  yield* Plugin.awaitActivation
+  // Ready immediately once activation settled; a cold Location is what this wait is here for.
+  yield* Plugin.awaitActivation.pipe(Effect.withSpan("SessionPrompt.awaitPluginActivation"))
   const hooks = yield* PluginHooks.Service
   const event = yield* hooks.trigger("session", "prompt", {
     sessionID: request.session.id,

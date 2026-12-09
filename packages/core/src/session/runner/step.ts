@@ -5,6 +5,7 @@ import {
   InvalidProviderOutputError,
   LLMClient,
   isContextOverflowFailure,
+  type LLMEvent,
   type ToolCall,
 } from "@opencode/ai/effect"
 import type { Agent } from "@opencode/schema/agent"
@@ -77,6 +78,9 @@ export const make = Effect.gen(function* () {
     const pendingStartSnapshot = yield* snapshots.capture().pipe(Effect.forkScoped)
     const started = yield* Clock.currentTimeMillis
     let firstOutputAt: number | undefined
+    // First event of each output kind, so a step can be attributed to visible text, reasoning or a tool
+    // call while `first_output_ms` keeps its compatible "some output" meaning.
+    const firstKindAt: Partial<Record<OutputKind, number>> = {}
     yield* Effect.annotateCurrentSpan({
       "gen_ai.provider.name": input.model.ref.providerID,
       "gen_ai.request.model": input.model.ref.id,
@@ -122,6 +126,9 @@ export const make = Effect.gen(function* () {
           yield* publisher.publish(event)
           if (firstOutputAt === undefined && publisher.record().outputStarted)
             firstOutputAt = yield* Clock.currentTimeMillis
+          const kind = outputKind(event)
+          if (kind !== undefined && firstKindAt[kind] === undefined)
+            firstKindAt[kind] = yield* Clock.currentTimeMillis
           if (event.type !== "tool-call" || event.providerExecuted) return
           toolRuns.push({
             call: event,
@@ -188,6 +195,13 @@ export const make = Effect.gen(function* () {
         const tokens = recorded.finish?.usage
         yield* Effect.annotateCurrentSpan({
           ...(firstOutputAt === undefined ? {} : { "opencode.llm.first_output_ms": firstOutputAt - started }),
+          ...(firstKindAt.text === undefined ? {} : { "opencode.llm.first_text_ms": firstKindAt.text - started }),
+          ...(firstKindAt.reasoning === undefined
+            ? {}
+            : { "opencode.llm.first_reasoning_ms": firstKindAt.reasoning - started }),
+          ...(firstKindAt.toolCall === undefined
+            ? {}
+            : { "opencode.llm.first_tool_call_ms": firstKindAt.toolCall - started }),
           ...(recorded.finish === undefined ? {} : { "gen_ai.response.finish_reasons": [recorded.finish.finish] }),
           ...(tokens?.inputTokens === undefined ? {} : { "gen_ai.usage.input_tokens": tokens.inputTokens }),
           ...(tokens?.outputTokens === undefined ? {} : { "gen_ai.usage.output_tokens": tokens.outputTokens }),
@@ -307,6 +321,16 @@ const isInterruptedStream = (failure: AIError) => {
   if (failure.reason._tag === "InvalidProviderOutput") return failure.reason.classification === "incomplete-stream"
   if (failure.reason._tag === "Transport") return failure.reason.operation === "read"
   return false
+}
+
+type OutputKind = "text" | "reasoning" | "toolCall"
+
+/** Empty deltas carry no visible output, so only non-empty ones open a kind. */
+const outputKind = (event: LLMEvent): OutputKind | undefined => {
+  if (event.type === "text-delta") return event.text.length > 0 ? "text" : undefined
+  if (event.type === "reasoning-delta") return event.text.length > 0 ? "reasoning" : undefined
+  if (event.type === "tool-call") return "toolCall"
+  return undefined
 }
 
 /** Tool.Error settles in each fiber; only user declines remain in the typed error channel. */

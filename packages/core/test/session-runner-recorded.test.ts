@@ -270,6 +270,20 @@ describe("SessionRunnerLLM recorded", () => {
         "gen_ai.usage.output_tokens": 2,
       })
       expect(attempt?.attributes.get("opencode.llm.first_output_ms")).toBeNumber()
-    }).pipe(Effect.withSpan("fixture.request")),
+      // The recorded answer is text only: the visible-text phase is measured and the other kinds stay absent.
+      expect(attempt?.attributes.get("opencode.llm.first_text_ms")).toBeNumber()
+      expect(attempt?.attributes.has("opencode.llm.first_reasoning_ms")).toBe(false)
+      expect(attempt?.attributes.has("opencode.llm.first_tool_call_ms")).toBe(false)
+      // Transport wait is its own child span, so provider time is separable from local preparation.
+      expect(turn.find((span) => span.name === "AI.http.execute")?.attributes.get("http.response.status_code")).toBe(
+        200,
+      )
+      // Prompt admission runs before the drain trace, so its readiness wait is looked up across all spans.
+      expect(spans.some((span) => span.name === "SessionPrompt.awaitPluginActivation")).toBe(true)
+    }).pipe(
+      Effect.withSpan("fixture.request"),
+      // The layer's tracer only reaches work it builds; promoting a request runs in the test fiber.
+      Effect.provideService(Tracer.Tracer, tracer),
+    ),
   )
 })

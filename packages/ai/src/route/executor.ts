@@ -244,7 +244,14 @@ export const layer: Layer.Layer<Service, never, HttpClient.HttpClient> = Layer.e
             .pipe(Effect.mapError((cause) => (cause instanceof Error ? cause : new Error(String(cause))))),
         ).pipe(Effect.mapError((error) => httpError({ error, request, operation: "request" })))
         return yield* statusError(response)
-      })
+      }).pipe(
+        Effect.tap((response) =>
+          Effect.annotateCurrentSpan({ "http.response.status_code": response.status }),
+        ),
+        // Resolves once response headers exist, so this is request send → first inbound response.
+        // Body arrival is measured by the caller's first LLM event, not here.
+        Effect.withSpan("AI.http.execute"),
+      )
     return Service.of({
       execute: executeOnce,
     })

@@ -25,7 +25,15 @@ export function buildLocationServiceMap(
           MutableHashMap.set(builds, ref, build)
           return Layer.fromBuild((memoMap, scope) =>
             Effect.suspend(() =>
-              Layer.buildWithMemoMap(Instance.layer(ref, { replacements: bindings }), memoMap, scope),
+              Layer.buildWithMemoMap(Instance.layer(ref, { replacements: bindings }), memoMap, scope).pipe(
+                // A retained Location never rebuilds, so an observed span means a cold build.
+                Effect.withSpan("Location.build", {
+                  attributes: {
+                    "location.directory": ref.directory,
+                    "location.workspace_id": ref.workspaceID ?? "implicit-local",
+                  },
+                }),
+              ),
             ).pipe(
               Effect.onExit((exit) => {
                 const finish = Effect.suspend(() => {
