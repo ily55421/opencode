@@ -309,8 +309,20 @@ const projectFork = Effect.fn("SessionProjector.projectFork")(function* (
     cursor = rows.at(-1)!.seq
   }
   if (copiedSeq !== undefined) yield* Bus.reserveSequence(db, event.data.sessionID, copiedSeq)
-  if (event.data.instructions)
-    yield* InstructionState.initialize(db, event.data.sessionID, event.durable.seq, event.data.instructions)
+  if (event.data.instructions) {
+    // The parent's state through the copied history keeps the fork's prompt identical to the parent's, so it reuses the
+    // parent's prompt cache. Before the parent's last compaction that state is gone; the newest values then supersede
+    // every copied notice instead.
+    const epoch = copiedSeq === undefined ? undefined : yield* InstructionState.at(db, event.data.parentID, copiedSeq)
+    yield* epoch
+      ? InstructionState.initialize(db, event.data.sessionID, epoch.epochStart, epoch.initial, epoch)
+      : InstructionState.initialize(
+          db,
+          event.data.sessionID,
+          Math.max(event.durable.seq, (copiedSeq ?? -1) + 1),
+          event.data.instructions,
+        )
+  }
 })
 
 /** Reads `experimental.part_rows` from the Config in scope on every call; without one, it is off. */
@@ -325,6 +337,7 @@ type PartRow = typeof SessionPartTable.$inferSelect
 type Writes = Pick<
   SessionMessageUpdater.Adapter,
   | "getCurrentAssistant"
+  | "getLatestAssistant"
   | "getAssistant"
   | "updateAssistant"
   | "appendAssistantPart"
@@ -441,25 +454,27 @@ function assistantReads(
   db: DatabaseService,
   event: MessageEvent,
   decode: (row: MessageRow) => Effect.Effect<SessionMessage.Info>,
-): Pick<Writes, "getCurrentAssistant" | "getAssistant"> {
+): Pick<Writes, "getCurrentAssistant" | "getLatestAssistant" | "getAssistant"> {
+  const latest = Effect.gen(function* () {
+    const row = yield* db
+      .select()
+      .from(SessionMessageTable)
+      .where(and(eq(SessionMessageTable.session_id, event.data.sessionID), eq(SessionMessageTable.type, "assistant")))
+      .orderBy(desc(SessionMessageTable.seq))
+      .limit(1)
+      .get()
+      .pipe(Effect.orDie)
+    if (!row) return
+    const message = yield* decode(row)
+    return message.type === "assistant" ? message : undefined
+  })
   return {
     getCurrentAssistant() {
-      return Effect.gen(function* () {
-        // A newer step supersedes stale incomplete rows; never resume an older assistant projection.
-        const row = yield* db
-          .select()
-          .from(SessionMessageTable)
-          .where(
-            and(eq(SessionMessageTable.session_id, event.data.sessionID), eq(SessionMessageTable.type, "assistant")),
-          )
-          .orderBy(desc(SessionMessageTable.seq))
-          .limit(1)
-          .get()
-          .pipe(Effect.orDie)
-        if (!row || ("completed" in row.data.time && row.data.time.completed)) return
-        const message = yield* decode(row)
-        return message.type === "assistant" && !message.time.completed ? message : undefined
-      })
+      // A newer step supersedes stale incomplete rows; never resume an older assistant projection.
+      return latest.pipe(Effect.map((message) => (message && !message.time.completed ? message : undefined)))
+    },
+    getLatestAssistant() {
+      return latest
     },
     getAssistant(messageID) {
       return Effect.gen(function* () {

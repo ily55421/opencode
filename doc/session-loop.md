@@ -167,8 +167,14 @@ startup recovery can resume. **It is a recovery marker only** — not clustered 
 
 A drain that starts after a process death settles what the dead process left half-written, before running anything:
 `settleStaleCompactions` fails `running` compaction rows with `compaction.interrupted`, and `settleStaleToolCalls`
-settles `streaming`/`running` tool states with `Tool.Failed` and type `aborted`. Any new "in progress" durable shape
-needs its own stale-settlement path here, or the UI shows a spinner forever.
+settles `streaming`/`running` tool states with `Tool.Failed` and type `aborted`, then fails the assistant row itself
+with `Step.Failed` so a step can never stay open. Any new "in progress" durable shape needs its own stale-settlement
+path here, or the UI shows a spinner forever.
+
+A turn that ends without a step terminal settles its open assistant the same way: the idle projection completes the
+current assistant with an `aborted` error before appending the idle marker, and a late `Step.Failed` never overwrites a
+step that already published its terminal. `Execution.Interrupted` with reason `shutdown` deliberately leaves the row
+open, because the preserved claim resumes that turn on the next start and recovery settles it then.
 
 ## Invariants
 
@@ -182,7 +188,9 @@ needs its own stale-settlement path here, or the UI shows a spinner forever.
   resolution, tools, and permissions stay Location-scoped.
 - One drain freezes the instruction prefix (`InstructionBaseline`) for every step it runs, so a mid-drain AGENTS.md or
   skill edit lands on the next drain and the provider's cached prefix survives. Compaction rebuilds the prompt, so it is
-  the one thing allowed to clear the baseline.
+  the one thing allowed to clear the baseline. A fork seeds its instruction state from the parent's state at the copy
+  boundary, and a committed revert folds only the surviving updates, so both keep a reusable baseline when they can and
+  clear it only when the boundary predates the epoch or an update notice carries no recorded delta.
 
 ## Decisions
 

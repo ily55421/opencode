@@ -119,16 +119,9 @@ describe("ai.loop", () => {
     }),
   )
 
-  it.effect("runs Promise tools, validating success and projecting toModelOutput", () =>
+  it.effect("runs Promise tools, projects toModelOutput and fails on a value that breaks the output schema", () =>
     Effect.gen(function* () {
       const client = yield* TestLLM.Test
-      yield* client.push(
-        TestLLM.toolCalls(
-          LLMEvent.toolCall({ id: "call-1", name: "add", input: { a: 2, b: 3 } }),
-          LLMEvent.toolCall({ id: "call-2", name: "add", input: { a: -1, b: 0 } }),
-        ),
-        TestLLM.text("Done.", "text-1"),
-      )
       const add = AI.tool({
         name: "add",
         description: "Add two numbers.",
@@ -137,15 +130,26 @@ describe("ai.loop", () => {
         execute: async ({ a, b }) => (a < 0 ? "negative" : a + b) as number,
         toModelOutput: ({ output }) => [{ type: "text", text: `sum=${output}` }],
       })
+      yield* client.push(
+        TestLLM.toolCalls(LLMEvent.toolCall({ id: "call-1", name: "add", input: { a: 2, b: 3 } })),
+        TestLLM.text("Done.", "text-1"),
+      )
 
       const events = yield* ai.loop({ model, prompt: "Add.", tools: [add] }).pipe(Stream.runCollect)
-
       expect(Array.from(events).filter(LLMEvent.is.toolResult)).toEqual([
         expect.objectContaining({ id: "call-1", result: { type: "text", value: "sum=5" } }),
-        expect.objectContaining({
-          result: { type: "error", value: expect.stringContaining("invalid value for its success schema") },
-        }),
       ])
+
+      // A value that breaks the tool's own output schema is a bug in the tool, so the loop fails instead of
+      // handing it back to the model as a tool error it should retry against.
+      yield* client.push(
+        TestLLM.toolCalls(LLMEvent.toolCall({ id: "call-2", name: "add", input: { a: -1, b: 0 } })),
+        TestLLM.text("Done.", "text-2"),
+      )
+      const error = yield* ai.loop({ model, prompt: "Add.", tools: [add] }).pipe(Stream.runCollect, Effect.flip)
+      expect(error.reason._tag).toBe("InvalidProviderOutput")
+      expect(error.message).toContain("Tool add returned a value that doesn't match its output schema")
+      expect(error.isRetryable).toBe(false)
     }),
   )
 
