@@ -1,4 +1,4 @@
-import { Cause, Deferred, Effect, Exit, Fiber } from "effect"
+import { Cause, Deferred, Duration, Effect, Exit, Fiber } from "effect"
 import type { UpdaterState } from "@opencode/plugin/gui/updater"
 
 export type UpdateTarget =
@@ -24,6 +24,12 @@ export type Dependencies = {
     readonly clear: Effect.Effect<void, unknown>
   }
   readonly changed: (state: UpdaterState) => void
+  /**
+   * How long to wait before the first scheduled check. Defaults to 30 seconds: the check downloads and
+   * unpacks a full installer when one is staged, and neither belongs in the window's startup burst.
+   * A manual check is never delayed.
+   */
+  readonly initialCheckDelay?: Duration.Duration
 }
 
 // Ceilings for platform calls that can hang on a stalled socket (macOS waits for Squirrel's `update-downloaded`).
@@ -204,7 +210,10 @@ export const make = Effect.fn("Updater.make")(function* (dependencies: Dependenc
 
   init.effects.forEach(perform)
   yield* Effect.addFinalizer(() => Effect.sync(() => dispatch({ type: "disposed" })))
-  const starting = yield* check.pipe(Effect.forkScoped)
+  const starting = yield* Effect.gen(function* () {
+    yield* Effect.sleep(dependencies.initialCheckDelay ?? Duration.seconds(30))
+    return yield* check
+  }).pipe(Effect.forkScoped)
   yield* Effect.gen(function* () {
     yield* Effect.sleep("10 minutes")
     yield* check

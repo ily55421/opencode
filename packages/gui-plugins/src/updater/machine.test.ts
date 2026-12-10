@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { Effect, Exit, Scope } from "effect"
+import { Duration, Effect, Exit, Scope } from "effect"
 import type { UpdaterState } from "@opencode/plugin/gui/updater"
 import {
   initUpdaterMachine,
@@ -36,6 +36,7 @@ async function setup(input?: {
   install?: () => Promise<void>
   external?: boolean
   open?: () => Promise<void>
+  initialCheckDelay?: Duration.Duration
 }) {
   const calls: string[] = []
   const seen: UpdaterState[] = []
@@ -44,6 +45,7 @@ async function setup(input?: {
   const cursor = { check: 0 }
 
   const dependencies: Dependencies = {
+    initialCheckDelay: input?.initialCheckDelay ?? Duration.zero,
     currentVersion: input?.currentVersion ?? "1.0.0",
     platform: {
       checkForUpdate: Effect.suspend(() => {
@@ -206,6 +208,16 @@ describe("updater", () => {
     expect(app.state()).toEqual(row.state)
     expect(app.getReady()).toEqual(row.ready)
     expect(app.seen.slice(launched)).toEqual([...row.rechecks])
+  })
+
+  test("the first scheduled check waits out the initial delay", async () => {
+    const app = await setup({ initialCheckDelay: Duration.millis(150) })
+
+    await Bun.sleep(30)
+    expect(app.calls).toEqual([])
+
+    await app.start()
+    expect(app.calls).toContain("check")
   })
 
   // After launch staged 2.0.0, a click shows it installing at once; `then` is a second action right after the click.
