@@ -63,6 +63,16 @@ export const root = Effect.fn("Project.root")(
   Effect.orElseSucceed(() => undefined),
 )
 
+// The nearest marker whose directory can own the project. A marker in the filesystem root itself (an
+// accidental `git init` at `D:\`, say) must not claim every directory below it as one shared project;
+// those directories become markerless projects of their own instead.
+export function claimingMarker(matches: readonly string[]) {
+  return matches.find((found) => {
+    const owner = path.dirname(found)
+    return path.dirname(owner) !== owner
+  })
+}
+
 export const ACTIVATE_INTERVAL = 60_000
 const SWEEP_INTERVAL = Duration.hours(1)
 
@@ -426,8 +436,8 @@ const layer = Layer.effect(
     const resolve = Effect.fn("Project.resolve")(function* (input: AbsolutePath, options?: ResolveOptions) {
       const save = (project: Resolved) => (options?.persist === false ? Effect.succeed(project) : persist(project))
       const directory = AbsolutePath.make(yield* fs.resolve(input))
-      const native = yield* fs.up({ targets: [".git", ".hg"], start: directory, mode: "first" }).pipe(
-        Effect.map((matches) => matches[0]),
+      const native = yield* fs.up({ targets: [".git", ".hg"], start: directory, mode: "all" }).pipe(
+        Effect.map((matches) => claimingMarker(matches)),
         Effect.orElseSucceed(() => undefined),
       )
       if (native && path.basename(native) === ".git") {

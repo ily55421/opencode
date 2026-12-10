@@ -354,6 +354,17 @@ describe("Project.resolve", () => {
     }),
   )
 
+  it.live("claimingMarker skips markers in the filesystem root", () =>
+    Effect.gen(function* () {
+      expect(Project.claimingMarker([])).toBeUndefined()
+      expect(Project.claimingMarker(["/.git"])).toBeUndefined()
+      expect(Project.claimingMarker(["D:/.git"])).toBeUndefined()
+      expect(Project.claimingMarker(["/repo/.git", "/.git"])).toBe("/repo/.git")
+      expect(Project.claimingMarker(["D:/code/repo/.git"])).toBe("D:/code/repo/.git")
+      expect(Project.claimingMarker(["relative/repo/.git"])).toBe("relative/repo/.git")
+    }),
+  )
+
   it.live("repository markers override markerless directory projects", () =>
     Effect.gen(function* () {
       const tmp = yield* tmpdirScoped()
