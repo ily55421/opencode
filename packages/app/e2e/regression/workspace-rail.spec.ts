@@ -131,3 +131,24 @@ test("the tab shortcuts cycle sessions while only the rail is on screen", async 
   await page.keyboard.press("Control+Alt+ArrowLeft")
   await expectPath(page, sessionHref(a.id))
 })
+
+test("a workspace header's context menu copies without a submenu", async ({ page }) => {
+  await mockWorkspace(page, {
+    name: "Rail",
+    sessions: [a, b],
+    seed: { settings: { appearance: { tabLayout: "horizontal" } } },
+  })
+  await page.goto(sessionHref(a.id))
+
+  await page
+    .locator('[data-slot="workspace-sidebar"]')
+    .getByRole("button", { name: "Rail", exact: true })
+    .click({ button: "right" })
+  await expect(page.getByRole("menuitem", { name: "Copy path", exact: true })).toBeVisible()
+  await expect(page.getByRole("menuitem", { name: "Copy name", exact: true })).toBeVisible()
+  await expect(page.getByRole("menuitem", { name: "Branch: main", exact: true })).toBeVisible()
+  await expect(page.getByRole("menuitem", { name: "Copy branch name", exact: true })).toBeVisible()
+
+  await page.getByRole("menuitem", { name: "Copy name", exact: true }).click()
+  await expect(page.getByRole("menuitem", { name: "Copy name", exact: true })).toHaveCount(0)
+})

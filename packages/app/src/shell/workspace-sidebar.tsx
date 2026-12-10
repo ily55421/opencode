@@ -14,7 +14,7 @@ import { useDialog } from "@opencode/ui/context/dialog"
 import { SessionProgressIndicatorV2 } from "@opencode/session-ui/v2/session-progress-indicator-v2"
 import { useQuery } from "@tanstack/solid-query"
 import { useLocation, useNavigate } from "@solidjs/router"
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { ActivityStrip } from "@/activity/heatmap"
 import { createActivity } from "@/activity/activity"
@@ -109,10 +109,26 @@ export function WorkspaceSidebar() {
   // Pinned workspaces sort above the recency ordering; the pin is client-local by design: a project
   // is already per-server server-side, and this ordering is this machine's preference.
   const [pins, setPins] = persisted(Persist.global("workspace.sidebar.pins"), PinnedWorkspaces, { pinned: {} })
-  const pinnedKeys = () => Object.entries(pins.pinned).filter(([, pinned]) => pinned).map(([key]) => key)
-  const togglePin = (key: string) => setPins("pinned", key, !pinnedKeys().includes(key))
+
+  // Built once per pin change; the group sort and every row used to re-derive this list per comparison.
+  const pinnedSet = createMemo(
+    () => new Set(Object.entries(pins.pinned).flatMap(([key, pinned]) => (pinned ? [key] : []))),
+  )
+
+  const togglePin = (key: string) => setPins("pinned", key, !pinnedSet().has(key))
 
   const focusedConn = () => home.server.focused()
+
+  // The clicked row paints as selected at once; the switch itself runs in a transition behind the incoming
+  // route's loading, so without this the rail looks unresponsive until the new session lands.
+  const [pendingSession, setPendingSession] = createSignal<string | undefined>()
+
+  createEffect(
+    on(
+      () => location.pathname,
+      () => setPendingSession(undefined),
+    ),
+  )
 
   const [state, setState] = createStore<{ collapsed: Record<string, boolean>; showAll: Record<string, boolean> }>({
     collapsed: {},
@@ -172,11 +188,22 @@ export function WorkspaceSidebar() {
 
   const activeDraft = () => new URLSearchParams(location.search).get("draftId")
 
-  const draftsFor = (group: WorkspaceGroup) => {
-    const roots = [group.project.worktree, ...(group.project.sandboxes ?? [])].map(pathKey)
+  const draftsByDirectory = createMemo(() => {
+    const result = new Map<string, ReturnType<typeof drafts>[number][]>()
 
-    return drafts().filter((draft) => roots.includes(draft.directory))
-  }
+    for (const draft of drafts()) {
+      const list = result.get(draft.directory) ?? []
+      list.push(draft)
+      result.set(draft.directory, list)
+    }
+
+    return result
+  })
+
+  const draftsFor = (group: WorkspaceGroup) =>
+    [group.project.worktree, ...(group.project.sandboxes ?? [])].flatMap(
+      (directory) => draftsByDirectory().get(pathKey(directory)) ?? [],
+    )
 
   const groups = createMemo(() => {
     const result = new Map<string, WorkspaceGroup>()
@@ -218,18 +245,24 @@ export function WorkspaceSidebar() {
       result.set(key, { key, name: displayName(project), project, sessions: [] })
     }
 
-    return [...result.values()].sort((a, b) => {
-      const pinned = Number(pinnedKeys().includes(b.key)) - Number(pinnedKeys().includes(a.key))
-      if (pinned !== 0) return pinned
+    // Sorting keys are read once per group; the comparator used to re-derive the pin set and timestamps per pair.
+    const pinned = pinnedSet()
 
-      const latest = (group: WorkspaceGroup) => group.sessions[0]?.session.time.updated ?? 0
-
-      return (
-        latest(b) - latest(a) ||
-        (b.project.time?.active ?? 0) - (a.project.time?.active ?? 0) ||
-        a.name.localeCompare(b.name)
+    return [...result.values()]
+      .map((group) => ({
+        group,
+        pinned: pinned.has(group.key),
+        latest: group.sessions[0]?.session.time.updated ?? 0,
+        active: group.project.time?.active ?? 0,
+      }))
+      .sort(
+        (a, b) =>
+          Number(b.pinned) - Number(a.pinned) ||
+          b.latest - a.latest ||
+          b.active - a.active ||
+          a.group.name.localeCompare(b.group.name),
       )
-    })
+      .map((item) => item.group)
   })
 
   const serverName = () => {
@@ -268,7 +301,9 @@ export function WorkspaceSidebar() {
   const open = (record: HomeSessionRecord) => {
     const conn = home.server.focused()
 
-    if (conn) home.project.openProjectSession(conn, record.project.worktree, record.session)
+    if (!conn) return
+    setPendingSession(record.session.id)
+    home.project.openProjectSession(conn, record.project.worktree, record.session)
   }
 
   const addWorkspace = () => {
@@ -328,7 +363,7 @@ export function WorkspaceSidebar() {
             <Show when={groups().length > 0}>
               <span class="text-[10px] tabular-nums text-v2-text-text-faint">{groups().length}</span>
             </Show>
-            <Tooltip value={language.t("home.project.add")} placement="top">
+            <Tooltip value={language.t("home.project.add")} placement="top" openDelay={150}>
               <IconButton
                 type="button"
                 variant="ghost-muted"
@@ -355,13 +390,17 @@ export function WorkspaceSidebar() {
                 const visible = () => (showAll() ? group.sessions : group.sessions.slice(0, GROUP_LIMIT))
                 const hidden = () => group.sessions.length - visible().length
 
+                const branch = () =>
+                  home.server.focusedContext()?.data.location.vcs.info({ directory: group.project.worktree })?.branch
+                    .current
+
                 return (
                   <div class="mb-1.5">
                     <Menu.Context modal={false}>
                     <Menu.Context.Trigger
                       as="div"
                       class="group/workspace flex h-7 w-full min-w-0 cursor-default items-center rounded-lg text-[12.5px] font-[530] text-v2-text-text-muted transition-colors hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base"
-                      data-pinned={pinnedKeys().includes(group.key) ? "" : undefined}
+                      data-pinned={pinnedSet().has(group.key) ? "" : undefined}
                     >
                       <button
                         type="button"
@@ -383,7 +422,7 @@ export function WorkspaceSidebar() {
                         />
                         <span class="min-w-0 truncate">{group.name}</span>
                       </button>
-                      <Tooltip value={language.t("workspace.sidebar.newTask")} placement="top">
+                      <Tooltip value={language.t("workspace.sidebar.newTask")} placement="top" openDelay={150}>
                         <IconButton
                           type="button"
                           variant="ghost-muted"
@@ -417,61 +456,43 @@ export function WorkspaceSidebar() {
                               {language.t("dialog.project.edit.title")}
                             </Menu.Item>
                             <Menu.Item onSelect={() => togglePin(group.key)}>
-                              {pinnedKeys().includes(group.key)
+                              {pinnedSet().has(group.key)
                                 ? language.t("workspace.sidebar.unpin")
                                 : language.t("workspace.sidebar.pin")}
                             </Menu.Item>
-                            <Menu.Sub gutter={4} overlap>
-                              <Menu.SubTrigger>{language.t("workspace.sidebar.copyPath")}</Menu.SubTrigger>
-                              <Menu.Portal>
-                                <Menu.SubContent class="w-max min-w-[172px]">
-                                  <Menu.Item
-                                    onSelect={() =>
-                                      void navigator.clipboard.writeText(group.project.worktree).catch(() => undefined)
-                                    }
-                                  >
-                                    {language.t("workspace.sidebar.copyPath")}
-                                  </Menu.Item>
-                                  <Menu.Item
-                                    onSelect={() => void navigator.clipboard.writeText(group.name).catch(() => undefined)}
-                                  >
-                                    {language.t("workspace.sidebar.copyName")}
-                                  </Menu.Item>
-                                </Menu.SubContent>
-                              </Menu.Portal>
-                            </Menu.Sub>
-                            <Menu.Sub gutter={4} overlap>
-                              <Menu.SubTrigger>Git</Menu.SubTrigger>
-                              <Menu.Portal>
-                                <Menu.SubContent class="w-max min-w-[172px]">
-                                  <Menu.Item disabled>
-                                    {(() => {
-                                      const branch = home
-                                        .server.focusedContext()
-                                        ?.data.location.vcs.info({ directory: group.project.worktree })?.branch.current
-                                      return branch
-                                        ? language.t("workspace.sidebar.branch", { name: branch })
-                                        : language.t("workspace.sidebar.noBranch")
-                                    })()}
-                                  </Menu.Item>
-                                  <Menu.Item
-                                    disabled={
-                                      !home
-                                        .server.focusedContext()
-                                        ?.data.location.vcs.info({ directory: group.project.worktree })?.branch.current
-                                    }
-                                    onSelect={() => {
-                                      const branch = home
-                                        .server.focusedContext()
-                                        ?.data.location.vcs.info({ directory: group.project.worktree })?.branch.current
-                                      if (branch) void navigator.clipboard.writeText(branch).catch(() => undefined)
-                                    }}
-                                  >
-                                    {language.t("workspace.sidebar.copyBranch")}
-                                  </Menu.Item>
-                                </Menu.SubContent>
-                              </Menu.Portal>
-                            </Menu.Sub>
+                            {/* Copy and Git were submenus; Kobalte opens a submenu only after a 100ms hover
+                                timer, which reads as the menu not following the pointer. Flat items act at once. */}
+                            <Menu.Item
+                              onSelect={() =>
+                                void navigator.clipboard?.writeText(group.project.worktree).catch(() => undefined)
+                              }
+                            >
+                              {language.t("workspace.sidebar.copyPath")}
+                            </Menu.Item>
+                            <Menu.Item
+                              onSelect={() => void navigator.clipboard?.writeText(group.name).catch(() => undefined)}
+                            >
+                              {language.t("workspace.sidebar.copyName")}
+                            </Menu.Item>
+                            <Menu.Item disabled>
+                              {(() => {
+                                const name = branch()
+
+                                return name
+                                  ? language.t("workspace.sidebar.branch", { name })
+                                  : language.t("workspace.sidebar.noBranch")
+                              })()}
+                            </Menu.Item>
+                            <Menu.Item
+                              disabled={!branch()}
+                              onSelect={() => {
+                                const name = branch()
+
+                                if (name) void navigator.clipboard?.writeText(name).catch(() => undefined)
+                              }}
+                            >
+                              {language.t("workspace.sidebar.copyBranch")}
+                            </Menu.Item>
                             <Menu.Separator />
                             <Menu.Item
                               data-variant="critical"
@@ -514,7 +535,7 @@ export function WorkspaceSidebar() {
                                 <WorkspaceSessionRow
                                   record={record}
                                   serverKey={serverKey()}
-                                  selected={selected(record.session.id)}
+                                  selected={selected(record.session.id) || pendingSession() === record.session.id}
                                   onOpen={() => open(record)}
                                 />
                               )}
@@ -585,7 +606,7 @@ export function WorkspaceSidebar() {
           active={activePage() === "general"}
           onClick={() => settings.open()}
         />
-        <Tooltip value={`${language.t("sidebar.theme.toggle")} · ${theme.name(theme.themeId())}`} placement="top">
+        <Tooltip value={`${language.t("sidebar.theme.toggle")} · ${theme.name(theme.themeId())}`} placement="top" openDelay={150}>
           <IconButton
             type="button"
             variant="ghost-muted"
@@ -595,7 +616,7 @@ export function WorkspaceSidebar() {
             onClick={() => theme.setTheme(nextTheme())}
           />
         </Tooltip>
-        <Tooltip value={language.t("sidebar.help")} placement="top">
+        <Tooltip value={language.t("sidebar.help")} placement="top" openDelay={150}>
           <IconButton
             type="button"
             variant="ghost-muted"

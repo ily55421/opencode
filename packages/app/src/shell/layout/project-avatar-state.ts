@@ -42,10 +42,15 @@ export function useSessionTabAvatarState(
 
     if (needsAttention()) return false
 
-    if (root?.())
-      return data.session
-        .list()
-        .some((session) => data.session.root(session.id) === sessionId() && sessionBusy(data, session.id))
+    if (root?.()) {
+      // The family index holds every loaded member of this root, so busy is a family scan instead of
+      // scanning every loaded session for each row the sidebar renders; the root filter keeps a child
+      // session id (whose root is elsewhere) from claiming its whole family, as the list scan did.
+      const target = sessionId()
+      const ids = [target, ...data.session.family(target)]
+
+      return ids.some((id) => data.session.root(id) === target && sessionBusy(data, id))
+    }
 
     return sessionBusy(data, sessionId())
   })
