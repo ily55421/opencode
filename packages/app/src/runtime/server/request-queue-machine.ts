@@ -147,8 +147,9 @@ export function isRequestInflight(state: RequestQueueState, id: number) {
 }
 
 /**
- * The event stream bypasses the queue. Writes go first. Session lists and the first transcript page unblock
- * navigation, so they go ahead of location reads. Older pages and filtered indexes keep background priority.
+ * The event stream bypasses the queue. Writes and the first transcript page go first: the page is the
+ * content the window is showing, so it must not wait behind indexes. Session lists come next, then
+ * location reads. Older pages and filtered indexes keep background priority.
  */
 export function classifyRequest(method: string, url: URL): RequestClassification {
   const pathname = url.pathname
@@ -167,7 +168,7 @@ export function classifyRequest(method: string, url: URL): RequestClassification
     bypass: false,
     slow: slowRequestPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`)),
     setup: method === "POST" && pathname === "/api/worktree",
-    priority: method !== "GET" ? 2 : pathname === "/api/session" || initialMessages ? 1 : 0,
+    priority: method !== "GET" || initialMessages ? 2 : pathname === "/api/session" ? 1 : 0,
   }
 }
 

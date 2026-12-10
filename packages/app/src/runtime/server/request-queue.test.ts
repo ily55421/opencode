@@ -103,7 +103,7 @@ describe("createRequestQueue", () => {
     expect(input.queue.inflight()).toBe(0)
   })
 
-  test("writes, then navigation reads, take the next free slot in order without promoting history or indexes", async () => {
+  test("writes and the first transcript page, then navigation reads, take the next free slot in order without promoting history or indexes", async () => {
     const input = setup({ limit: 1 })
 
     const requests: [string, string][] = [
@@ -133,12 +133,12 @@ describe("createRequestQueue", () => {
 
     expect(input.pending.map((item) => new URL(item.url).pathname + new URL(item.url).search)).toEqual([
       "/api/a",
+      "/api/session/ses_1/message?limit=40&order=desc",
       "/api/session/ses_1/message",
+      "/api/session/ses_2/message",
       "/api/session/ses_2",
       "/api/session?limit=1",
-      "/api/session/ses_1/message?limit=40&order=desc",
       "/api/session?limit=2",
-      "/api/session/ses_2/message",
       "/api/b",
       "/api/session/ses_1/message?cursor=older&order=desc",
       "/api/session/ses_1/message?limit=25&before=msg_1",
