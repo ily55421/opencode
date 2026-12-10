@@ -45,7 +45,9 @@ export function createRequestQueue(input: {
   // Call the browser fetch unbound; `input.fetch(...)` would make `this` the options object.
   const base = input.fetch
   const now = input.now ?? Date.now
-  const log = input.log ?? ((message, data) => console.warn(`[server-request-queue] ${message}`, data))
+  // Stringify the snapshot: the desktop log capture renders a bare object argument as `[object Object]`,
+  // which throws away exactly the inflight/queued URLs the stall warning exists to show.
+  const log = input.log ?? ((message, data) => console.warn(`[server-request-queue] ${message} ${JSON.stringify(data)}`))
   let queue = createRequestQueueState()
   let watcher: ReturnType<typeof setTimeout> | undefined
   // Callers suspended until their queued request gets a slot, and the controllers of requests in flight.
