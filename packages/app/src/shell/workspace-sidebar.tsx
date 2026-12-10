@@ -55,7 +55,7 @@ const GROUP_LIMIT = 5
  * The rail toggles between the shipped default and the Indigo scheme only. The rest of the catalogue stays on the
  * Settings page; a one-button quick switch has to name its two ends.
  */
-const TOGGLE_THEMES = { default: "oc-2", indigo: "indigo" } as const
+const TOGGLE_THEMES = { classic: "oc-2", indigo: "indigo" } as const
 
 const PinnedWorkspaces = Schema.Struct({
   pinned: Persistence.record(Persistence.fallback(Schema.Boolean, () => false)),
@@ -85,6 +85,11 @@ const NAV_ROW =
   "flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-start text-[13px] text-v2-text-text-base transition-colors hover:bg-v2-overlay-simple-overlay-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-v2-border-border-focus"
 
 const NAV_ROW_ACTIVE = "bg-v2-background-bg-layer-02"
+
+// The selected session or draft floats off the rail on the base surface with an accent bar, so the current
+// destination reads at a glance instead of only by its pressed tint.
+const SESSION_ROW_ACTIVE =
+  "bg-v2-background-bg-base text-v2-text-text-base shadow-[var(--v2-elevation-raised)] before:pointer-events-none before:absolute before:inset-y-[5px] before:-start-1.5 before:w-[3px] before:rounded-full before:bg-v2-background-bg-accent before:content-['']"
 
 /** The recent-session window is hours wide while the rail stays mounted for days, so the cutoff needs its own clock. */
 const RECENCY_TICK_MS = 5 * 60 * 1000
@@ -296,7 +301,7 @@ export function WorkspaceSidebar() {
 
   // Any other theme the person picked in Settings still shows here as the default's counterpart, so the button never
   // appears to do nothing.
-  const nextTheme = createMemo(() => (theme.themeId() === TOGGLE_THEMES.indigo ? TOGGLE_THEMES.default : TOGGLE_THEMES.indigo))
+  const nextTheme = createMemo(() => (theme.themeId() === TOGGLE_THEMES.indigo ? TOGGLE_THEMES.classic : TOGGLE_THEMES.indigo))
 
   const open = (record: HomeSessionRecord) => {
     const conn = home.server.focused()
@@ -512,10 +517,9 @@ export function WorkspaceSidebar() {
                             <button
                               type="button"
                               aria-current={activeDraft() === draft.id ? "page" : undefined}
-                              class="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-start text-[12.5px] transition-colors focus-visible:outline-none"
+                              class="relative flex h-7 w-full min-w-0 items-center gap-1.5 rounded-lg px-1.5 text-start text-[12.5px] transition-colors focus-visible:outline-none"
                               classList={{
-                                "bg-v2-overlay-simple-overlay-pressed text-v2-text-text-base":
-                                  activeDraft() === draft.id,
+                                [SESSION_ROW_ACTIVE]: activeDraft() === draft.id,
                                 "text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base":
                                   activeDraft() !== draft.id,
                               }}
@@ -704,9 +708,9 @@ function WorkspaceSessionRow(props: {
       ref={root}
       data-slot="workspace-session-row"
       data-session-id={props.record.session.id}
-      class="group/session flex h-7 w-full min-w-0 items-center gap-1.5 rounded-lg pe-1 text-[12.5px] transition-colors"
+      class="group/session relative flex h-7 w-full min-w-0 items-center gap-1.5 rounded-lg pe-1 text-[12.5px] transition-colors"
       classList={{
-        "bg-v2-overlay-simple-overlay-pressed text-v2-text-text-base": props.selected,
+        [SESSION_ROW_ACTIVE]: props.selected,
         "text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base":
           !props.selected,
       }}
@@ -726,7 +730,15 @@ function WorkspaceSessionRow(props: {
               fallback={
                 <Show
                   when={!props.selected && (status.attention() || status.unread())}
-                  fallback={<span class="size-1.5 rounded-full bg-v2-icon-icon-faint" />}
+                  fallback={
+                    <span
+                      class="size-1.5 rounded-full"
+                      classList={{
+                        "bg-v2-background-bg-accent": props.selected,
+                        "bg-v2-icon-icon-faint": !props.selected,
+                      }}
+                    />
+                  }
                 >
                   <span
                     data-slot="workspace-session-unread"

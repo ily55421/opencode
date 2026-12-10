@@ -3,7 +3,7 @@
 import { createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { createSimpleContext } from "../context/helper"
-import oc2ThemeJson from "./themes/oc-2.json"
+import indigoThemeJson from "./themes/indigo.json"
 import { resolveThemeVariant, themeToCss } from "./resolve"
 import { resolveThemeVariantV2, themeV2ToCss } from "./v2/resolve"
 import type { DesktopTheme } from "./types"
@@ -105,9 +105,8 @@ const names = new Map(
   }),
 )
 
-// SAFETY: oc-2.json follows desktop-theme.schema.json; JSON modules only widen its colors to `string`, and
-// v2/resolve.test.ts resolves the same file as a DesktopTheme.
-const oc2Theme = oc2ThemeJson as DesktopTheme
+// SAFETY: indigo.json follows desktop-theme.schema.json; JSON modules only widen its colors to `string`.
+const defaultTheme = indigoThemeJson as DesktopTheme
 
 // Storage access throws where localStorage is missing or blocked; every caller treats that as no stored value.
 function read(key: string) {
@@ -155,7 +154,8 @@ function applyThemeCss(theme: DesktopTheme, themeId: string, mode: "light" | "da
   const variant = isDark ? theme.dark : theme.light
   const tokens = resolveThemeVariant(variant, isDark)
   const css = themeToCss(tokens)
-  const v2 = themeV2ToCss(resolveThemeVariantV2(variant, isDark))
+  const resolved = resolveThemeVariantV2(variant, isDark)
+  const v2 = themeV2ToCss(resolved)
 
   const fullCss = `:root {
   color-scheme: ${mode};
@@ -168,12 +168,17 @@ function applyThemeCss(theme: DesktopTheme, themeId: string, mode: "light" | "da
   ensureThemeStyleElement().textContent = fullCss
   document.documentElement.dataset.theme = themeId
   document.documentElement.dataset.colorScheme = mode
-  document.documentElement.style.backgroundColor = isDark ? "#080808" : "#fafafa"
+
+  // Paint the window in the theme's deep background where it is a plain colour; a var() reference
+  // cannot go into the meta tag, so those themes keep the neutral first-paint colour.
+  const deep = resolved["v2-background-bg-deep"]
+  const paint = deep && !deep.startsWith("var(") ? deep : isDark ? "#080808" : "#fafafa"
+  document.documentElement.style.backgroundColor = paint
 
   // Update theme-color meta tag to match light/dark mode
   const meta = document.querySelector('meta[name="theme-color"]')
 
-  if (meta) meta.setAttribute("content", isDark ? "#080808" : "#fafafa")
+  if (meta) meta.setAttribute("content", paint)
 }
 
 function cacheThemeVariants(theme: DesktopTheme) {
@@ -199,7 +204,7 @@ export const { use: useTheme, provider: ThemeProvider } = createSimpleContext({
       themeId: read(STORAGE_KEYS.THEME_ID) || props.defaultTheme || DEFAULT_THEME_ID,
       scheme: parseColorScheme(read(STORAGE_KEYS.COLOR_SCHEME)),
       systemMode: getSystemMode(),
-      defaultTheme: oc2Theme,
+      defaultTheme,
       bundled: knownThemes(),
     })
 
