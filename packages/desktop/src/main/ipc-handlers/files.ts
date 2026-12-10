@@ -10,7 +10,8 @@ export const fileHandlers = FileRpcs.toLayer(
     const handoff = yield* IpcPortHandoff
 
     return FileRpcs.of({
-      FilesOpenDirectoryPicker: ({ options }) => files.openDirectoryPicker(options),
+      FilesOpenDirectoryPicker: ({ options }, context) =>
+        files.openDirectoryPicker(sender(handoff, context).id, options),
       FilesOpenFilePicker: ({ options }, context) =>
         files
           .openFilePicker(
@@ -24,7 +25,8 @@ export const fileHandlers = FileRpcs.toLayer(
           .pipe(Effect.map((buffer) => new Uint8Array(buffer)), Effect.orDie),
       FilesReleasePickedFiles: ({ token }, context) =>
         Effect.sync(() => files.releasePickedFiles(sender(handoff, context).id, token)),
-      FilesSaveFile: ({ options, content }) => files.saveFile(options, content).pipe(Effect.orDie),
+      FilesSaveFile: ({ options, content }, context) =>
+        files.saveFile(sender(handoff, context).id, options, content).pipe(Effect.orDie),
       FilesOpenExternal: ({ url }) => openExternalURL(url).pipe(Effect.asVoid),
       FilesOpenBrowser: ({ url }) => (/^https?:/i.test(url) ? openExternalURL(url) : Effect.succeed(false)),
       FilesOpenLocalFile: ({ url }) => openLocalFileURL(url),

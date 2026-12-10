@@ -1,7 +1,7 @@
 export * as DesktopFiles from "./index"
 
 import { execFile, spawn } from "node:child_process"
-import { clipboard, dialog, nativeImage, shell, webContents } from "electron"
+import { BrowserWindow, clipboard, dialog, nativeImage, shell, webContents } from "electron"
 import { Context, Effect, FileSystem, Layer, Path } from "effect"
 import type { DirectoryPickerOptions, FilePickerOptions, SaveFilePickerOptions } from "../../shared/ipc-contract"
 import { scoped } from "../native/logging"
@@ -29,6 +29,22 @@ export const layer = Layer.effect(
     return Service.of(make(fs, path, pickedFiles))
   }),
 )
+
+// The window a dialog belongs to. Without a parent the native dialog can open behind the frameless
+// main window on Windows, which reads as the click doing nothing; a parent keeps it modal and in front.
+function parentWindow(id: number) {
+  const contents = webContents.fromId(id)
+
+  return contents && !contents.isDestroyed() ? BrowserWindow.fromWebContents(contents) : null
+}
+
+function showOpenDialog(parent: BrowserWindow | null, options: Parameters<typeof dialog.showOpenDialog>[0]) {
+  return parent ? dialog.showOpenDialog(parent, options) : dialog.showOpenDialog(options)
+}
+
+function showSaveDialog(parent: BrowserWindow | null, options: Parameters<typeof dialog.showSaveDialog>[0]) {
+  return parent ? dialog.showSaveDialog(parent, options) : dialog.showSaveDialog(options)
+}
 
 // A renderer that reloads or closes drops its picked files: the next document never asked for them.
 function watchRenderer(sender: number, clear: () => void) {
@@ -60,9 +76,12 @@ function make(
   pickedFiles: ReturnType<typeof createPickedFileAuthorizations>,
 ) {
   return {
-    openDirectoryPicker: Effect.fn("DesktopFiles.openDirectoryPicker")(function* (options?: DirectoryPickerOptions) {
+    openDirectoryPicker: Effect.fn("DesktopFiles.openDirectoryPicker")(function* (
+      sender: number,
+      options?: DirectoryPickerOptions,
+    ) {
       const result = yield* Effect.promise(() =>
-        dialog.showOpenDialog({
+        showOpenDialog(parentWindow(sender), {
           properties: ["openDirectory", ...(options?.multiple ? ["multiSelections" as const] : []), "createDirectory"],
           title: options?.title ?? nativeT("desktop.dialog.chooseFolder"),
           defaultPath: options?.defaultPath,
@@ -80,7 +99,7 @@ function make(
 
       return yield* Effect.gen(function* () {
         const result = yield* Effect.promise(() =>
-          dialog.showOpenDialog({
+          showOpenDialog(parentWindow(sender), {
             properties: ["openFile", ...(options?.multiple ? ["multiSelections" as const] : [])],
             title: options?.title ?? nativeT("desktop.dialog.chooseFile"),
             defaultPath: options?.defaultPath,
@@ -108,9 +127,13 @@ function make(
     }),
     readPickedFile: pickedFiles.read,
     releasePickedFiles: pickedFiles.release,
-    saveFile: Effect.fn("DesktopFiles.saveFile")(function* (options: SaveFilePickerOptions, content: string) {
+    saveFile: Effect.fn("DesktopFiles.saveFile")(function* (
+      sender: number,
+      options: SaveFilePickerOptions,
+      content: string,
+    ) {
       const result = yield* Effect.promise(() =>
-        dialog.showSaveDialog({
+        showSaveDialog(parentWindow(sender), {
           title: options?.title ?? nativeT("desktop.dialog.saveFile"),
           defaultPath: options?.defaultPath,
         }),
