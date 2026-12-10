@@ -17,7 +17,7 @@ import { Accessibility, AutoScroller, Feedback, PointerActivationConstraints } f
 import { RestrictToHorizontalAxis, RestrictToVerticalAxis } from "@dnd-kit/abstract/modifiers"
 import { RestrictToElement } from "@dnd-kit/dom/modifiers"
 import { arrayMove } from "@/runtime/array-move"
-import { tabHref, tabKey, type SessionTab, type Tab } from "@/shell/tabs/tabs"
+import { inactiveTabWarmupDelay, tabHref, tabKey, type SessionTab, type Tab } from "@/shell/tabs/tabs"
 import { ServerConnection } from "@/runtime/server/registry"
 import { DraftTabItem, TabNavItem, type TabCloseActions } from "@/shell/titlebar/tab-nav"
 import { useGlobal, useServerCtx, type ServerCtx } from "@/runtime/server/runtime"
@@ -268,7 +268,7 @@ function SessionTabEntry(
           ...(running ? [ctx.data.session.permission.sync(id), ctx.data.session.form.sync(id)] : []),
           ctx.data.session.pending.sync(id),
         ]),
-      300 + props.index * 50,
+      inactiveTabWarmupDelay(props.index),
     )
 
     onCleanup(() => window.clearTimeout(timer))

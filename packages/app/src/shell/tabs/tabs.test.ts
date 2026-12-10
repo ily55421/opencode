@@ -11,6 +11,7 @@ import {
 } from "./closed"
 import {
   findSessionTab,
+  inactiveTabWarmupDelay,
   sessionIDHasOpenTab,
   tabHref,
   tabKey,
@@ -305,5 +306,13 @@ describe("closed tab stack", () => {
     expect(nextTabAfterClose(tabs, 1, false)).toBeUndefined()
     expect(nextTabAfterClose(tabs, 1, true)).toEqual(sessionTab("c"))
     expect(nextTabAfterClose([sessionTab("a")], 0, true)).toBeNull()
+  })
+})
+
+describe("inactive tab warmup delay", () => {
+  test("holds the startup grace and staggers by tab order", () => {
+    expect(inactiveTabWarmupDelay(0)).toBeGreaterThanOrEqual(300)
+    expect(inactiveTabWarmupDelay(100)).toBeGreaterThanOrEqual(10_300)
+    expect(Math.abs(inactiveTabWarmupDelay(-1) - inactiveTabWarmupDelay(0))).toBeLessThan(50)
   })
 })

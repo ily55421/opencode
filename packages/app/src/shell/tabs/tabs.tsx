@@ -87,6 +87,19 @@ export function sessionIDHasOpenTab(tabs: Tab[], server: ServerConnection.Key, s
   return !!findSessionTab(tabs, server, sessionID)
 }
 
+// Module load is the renderer's own start, so it anchors the startup grace below.
+const tabsModuleLoadedAt = Date.now()
+
+/**
+ * Delay before an inactive tab warms up in the background (its session record and inbox, so the strip can
+ * show it busy). Restored tabs all come due at once on launch; without a grace they saturate the request
+ * queue ahead of the visible session's transcript. Hold warm-ups until the first paint has had its chance,
+ * then stagger by tab order. A tab that goes inactive long after launch keeps the plain stagger.
+ */
+export function inactiveTabWarmupDelay(index: number) {
+  return Math.max(300 + Math.max(index, 0) * 100, 2_500 - (Date.now() - tabsModuleLoadedAt))
+}
+
 /** Whether the route shows this tab, including a session tab that shows one of its child sessions. */
 export function tabMatchesRoute(tab: Tab, route: LayoutRoute) {
   if (route.type === "draft") return tab.type === "draft" && tab.draftID === route.draftID

@@ -17,7 +17,7 @@ import { ServerConnection } from "@/runtime/server/registry"
 import { useGlobal, useServerCtx, type ServerCtx } from "@/runtime/server/runtime"
 import { useCurrentRoute } from "@/shell/state/layout"
 import type { SessionInfo } from "@opencode/client/promise"
-import { tabKey, useTabs, type SessionTab } from "./tabs"
+import { inactiveTabWarmupDelay, tabKey, useTabs, type SessionTab } from "./tabs"
 import { registerTabCommands } from "./commands"
 
 type TabState = {
@@ -123,6 +123,12 @@ function SessionTabUpkeep(props: {
   )
 
   // The current tab's transcript is loaded by the timeline it is opened into; this one resolves its record.
+  // An inactive tab resolves in the background, so it waits out the same startup grace as the warm-up
+  // below: restored tabs must not saturate the request queue ahead of the visible session.
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
   const [loadedSession] = createResource(
     () => {
       if (pending() || (!props.isCurrent() && persisted()?.title)) return
@@ -130,11 +136,21 @@ function SessionTabUpkeep(props: {
 
       return current ? { id: props.tab.sessionId, ctx: current } : undefined
     },
-    ({ id, ctx }) =>
-      ctx.data.session
-        .sync(id)
+    ({ id, ctx }) => {
+      const warmup = props.isCurrent()
+        ? Promise.resolve()
+        : new Promise<void>((resolve) =>
+            setTimeout(
+              resolve,
+              inactiveTabWarmupDelay(tabs.store.findIndex((item) => tabKey(item) === key)),
+            ),
+          )
+
+      return warmup
+        .then(() => (disposed ? undefined : ctx.data.session.sync(id)))
         .then(() => ctx.data.session.get(id))
-        .catch(() => undefined),
+        .catch(() => undefined)
+    },
   )
 
   const session = createMemo(() =>
@@ -194,7 +210,7 @@ function SessionTabUpkeep(props: {
             : []),
           current.data.session.pending.sync(props.tab.sessionId),
         ]),
-      300 + Math.max(index, 0) * 50,
+      inactiveTabWarmupDelay(index),
     )
 
     onCleanup(() => window.clearTimeout(timer))
