@@ -8,6 +8,7 @@ import { useSessionLayout } from "./session-layout"
 import { useDialog, useI18n } from "@opencode/ui/context"
 import { DialogUsageExceeded } from "@/providers/connect/usage-exceeded"
 import { GoUpsellHero } from "@/providers/connect/go-upsell-hero"
+import { CONSOLE_INTEGRATION } from "@/providers/connect/dialog-machine"
 import { useLocal, type ModelSelection } from "@/providers/models/selection"
 
 const GO_UPSELL_FREE_TIER_LAST_SEEN_AT = "go_upsell_last_seen_at"
@@ -75,6 +76,22 @@ export function useUsageExceededDialogs(input?: {
     { lastSeenAt: null },
   )
 
+  // The dialog and its sign-in alternative open the same Connect flow on a chosen integration.
+  const openConnect = (integrationID: string) =>
+    void import("@/providers/connect/dialog").then((x) => {
+      const controller = x.useProviderConnectController()
+      controller.select(integrationID)
+      void dialog.show(() => (
+        <x.DialogConnectProvider
+          directory={sdk().directory}
+          controller={controller}
+          standalone
+          selection={input?.selection?.() ?? local.model}
+          onDone={input?.onDone}
+        />
+      ))
+    })
+
   const showFreeLimitDialog = (evt: SessionStepFailed) => {
     if (evt.data.sessionID !== params.id || dialog.active) return
     const seen = goUpsellState[GO_UPSELL_FREE_TIER_LAST_SEEN_AT]
@@ -98,23 +115,15 @@ export function useUsageExceededDialogs(input?: {
         }
         actionLabel={t("dialog.usageExceeded.freeTier.actionLabel")}
         link={GO_URL}
+        alternate={{
+          label: t("dialog.usageExceeded.freeTier.signIn"),
+          run: () => openConnect(CONSOLE_INTEGRATION),
+        }}
         hero={<GoUpsellHero />}
         onClose={(dontShowAgain) => {
           if (dontShowAgain) setGoUpsellState(GO_UPSELL_FREE_TIER_DONT_SHOW, Date.now())
           else {
-            void import("@/providers/connect/dialog").then((x) => {
-              const controller = x.useProviderConnectController()
-              controller.select("opencode-go")
-              void dialog.show(() => (
-                <x.DialogConnectProvider
-                  directory={sdk().directory}
-                  controller={controller}
-                  standalone
-                  selection={input?.selection?.() ?? local.model}
-                  onDone={input?.onDone}
-                />
-              ))
-            })
+            openConnect("opencode-go")
           }
         }}
       />

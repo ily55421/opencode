@@ -3,13 +3,15 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { Button } from "@opencode/ui/button"
 import { useDialog } from "@opencode/ui/context/dialog"
 import { Dialog, DialogBody, DialogHeader, DialogTitleGroup } from "@opencode/ui/dialog"
-import { children, JSX } from "solid-js"
+import { children, JSX, Show } from "solid-js"
 
 export type DialogGoUpsellProps = {
   title: string
   description: JSX.Element
   link?: string
   actionLabel: string
+  /** Another way to keep going, offered beside the primary action. */
+  alternate?: { readonly label: string; readonly run: () => void }
   /** Art above the title, under the close button. */
   hero?: JSX.Element
   onClose?: (dontShowAgain?: boolean) => void
@@ -32,6 +34,12 @@ export function DialogUsageExceeded(props: DialogGoUpsellProps) {
     dialog.close()
   }
 
+  // Closes first so the dialog this opens is not the one being closed.
+  const runAlternate = () => {
+    dialog.close()
+    props.alternate?.run()
+  }
+
   return (
     <Dialog
       fit
@@ -51,6 +59,14 @@ export function DialogUsageExceeded(props: DialogGoUpsellProps) {
             <Button variant="ghost" size="large" onClick={dismiss}>
               {language.t("dialog.usageExceeded.dontShowAgain")}
             </Button>
+
+            <Show when={props.alternate}>
+              {(alternate) => (
+                <Button variant="ghost-muted" size="large" onClick={runAlternate}>
+                  {alternate().label}
+                </Button>
+              )}
+            </Show>
             <Button variant="contrast" size="large" onClick={runAction}>
               {props.actionLabel}
             </Button>

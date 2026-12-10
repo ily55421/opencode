@@ -105,6 +105,7 @@ const source = {
     "Subscribe to OpenCode Go for reliable access to the best open-source models for $10/month.",
   "dialog.usageExceeded.freeTier.reset": "Your free messages reset at {{time}}.",
   "dialog.usageExceeded.freeTier.actionLabel": "Subscribe",
+  "dialog.usageExceeded.freeTier.signIn": "Sign in to OpenCode",
 
   "ui.sessionTurn.status.delegating": "Delegating work",
   "ui.sessionTurn.status.planning": "Planning next steps",
