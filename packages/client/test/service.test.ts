@@ -3,6 +3,7 @@ import { expect, test } from "bun:test"
 import { Effect, FileSystem } from "effect"
 import { writeFile } from "node:fs/promises"
 import { Service, type EnsureReason } from "../src/effect/service"
+import { withEnsureTiming } from "../src/service-timing"
 import {
   catchesSigterm,
   expectNotListening,
@@ -147,13 +148,20 @@ test("replaces a crashed service whose registration names a dead process", async
   await crashed.exited
 
   const starts: EnsureReason[] = []
+  // The spawn delay is huge on purpose: a dead owner's stale registration must be recruited past
+  // immediately, not after one full delay (the 5 s every desktop cold start used to pay).
   const endpoint = await run(
-    ensure({
-      file: registration,
-      version: "test",
-      command: fixture.command("delayed", "10"),
-      onStart: (reason) => starts.push(reason),
-    }),
+    Service.ensure(
+      withEnsureTiming(
+        {
+          file: registration,
+          version: "test",
+          command: fixture.command("delayed", "10"),
+          onStart: (reason) => starts.push(reason),
+        },
+        { pollInterval: 20, requestTimeout: 100, spawnDelay: 60_000, maxSpawnDelay: 60_000, promiseTimeout: 3_000 },
+      ),
+    ),
   )
   const replacement = await Bun.file(registration).json()
   fixture.track(replacement.pid)

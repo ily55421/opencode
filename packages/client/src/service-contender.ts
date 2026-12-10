@@ -11,6 +11,16 @@ export type ServiceContender = {
 
 const stderrLimit = 8 * 1024
 
+/** Whether a pid names a running process. `EPERM` still proves it exists; only a dead pid proves it is gone. */
+export function pidAlive(pid: number) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (cause) {
+    return (cause as NodeJS.ErrnoException).code === "EPERM"
+  }
+}
+
 export function spawnServiceContender(
   command: string,
   args: ReadonlyArray<string>,
@@ -98,8 +108,10 @@ export function contenderPool(timing: EnsureTiming) {
       return contenders.size === 0 ? failure : undefined
     },
     /**
-     * Whether to start another attempt now. A registration that has not answered yet gets one
-     * spawn delay before an attempt competes with it.
+     * Whether to start another attempt now. A live registration that has not answered yet gets one
+     * spawn delay before an attempt competes with it; a registration whose owner process is gone
+     * is no contender at all, so callers pass only live registrations here — a stale file left by
+     * a killed or crashed service must not cost a full spawn delay on every cold start.
      */
     shouldRecruit(registered: boolean) {
       if (lastSpawn === 0 && registered) lastSpawn = Date.now()

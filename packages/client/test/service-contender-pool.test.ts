@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import {
   contenderFinished,
   contenderPool,
+  pidAlive,
   type ServiceContender,
   spawnServiceContender,
 } from "../src/service-contender"
@@ -58,6 +59,17 @@ test("an unanswered registration gets one spawn delay before an attempt competes
   expect(registered.shouldRecruit(true)).toBe(false)
   registered.recruitNow()
   expect(registered.shouldRecruit(true)).toBe(true)
+})
+
+test("a registration whose owner process is gone does not hold back recruiting", async () => {
+  expect(pidAlive(process.pid)).toBe(true)
+
+  const exited = clean()
+  await finished(exited)
+  expect(pidAlive(exited.child.pid!)).toBe(false)
+
+  const pool = contenderPool({ ...defaultEnsureTiming, spawnDelay: 60_000 })
+  expect(pool.shouldRecruit(pidAlive(exited.child.pid!))).toBe(true)
 })
 
 test("keeps at most two attempts alive", async () => {
