@@ -4,6 +4,11 @@ export const BRANCH_BATCH = 4
 // A lookup that never settles frees its slot after this long, so one hung server cannot stall the rest.
 export const BRANCH_LOAD_TIMEOUT_MS = 15_000
 
+/** First lookups wait this long before running git: at startup the request queue is already saturated with
+ * what the first paint needs, and branch names are decoration next to it. Retries and reconnect wakes are
+ * not first lookups and run at once. */
+export const BRANCH_STARTUP_DELAY_MS = 1_200
+
 export const BRANCH_RETRY_DELAY_MS = 1_000
 
 export const BRANCH_RETRY_MAX_DELAY_MS = 4_000
@@ -58,7 +63,7 @@ export type InboxBranchEvent =
   | { readonly type: "disposed" }
 
 export type InboxBranchEffect =
-  | { readonly type: "load.start"; readonly key: string; readonly attempt: number; readonly timeoutMs: number }
+  | { readonly type: "load.start"; readonly key: string; readonly attempt: number; readonly initial: boolean; readonly timeoutMs: number }
   | { readonly type: "retry.schedule"; readonly key: string; readonly attempt: number; readonly delayMs: number }
   | { readonly type: "timer.clear"; readonly attempt: number }
   | { readonly type: "timers.clear" }
@@ -259,6 +264,7 @@ function pump(state: ActiveState, prior: readonly InboxBranchEffect[]): InboxBra
         key: item.key,
         attempt: item.attempt,
         timeoutMs: BRANCH_LOAD_TIMEOUT_MS,
+        initial: item.entry.initial,
       })),
     ],
   }

@@ -19,7 +19,7 @@ describe("inbox branch machine", () => {
   test("retries a failed lookup instead of settling it for good", () => {
     const queued = transitionInboxBranch(INITIAL_INBOX_BRANCH_STATE, { type: "enqueue", targets: [target("a")] })
 
-    expect(queued.effects).toEqual([{ type: "load.start", key: "a", attempt: 1, timeoutMs: BRANCH_LOAD_TIMEOUT_MS }])
+    expect(queued.effects).toEqual([{ type: "load.start", key: "a", attempt: 1, initial: true, timeoutMs: BRANCH_LOAD_TIMEOUT_MS }])
     expect(selectBranchLoading(queued.state, "a")).toBe(true)
 
     const failed = transitionInboxBranch(queued.state, { type: "load.failed", key: "a", attempt: 1 })
@@ -35,7 +35,7 @@ describe("inbox branch machine", () => {
 
     const retried = transitionInboxBranch(failed.state, { type: "retry.due", key: "a", attempt: 2 })
 
-    expect(retried.effects).toEqual([{ type: "load.start", key: "a", attempt: 3, timeoutMs: BRANCH_LOAD_TIMEOUT_MS }])
+    expect(retried.effects).toEqual([{ type: "load.start", key: "a", attempt: 3, initial: false, timeoutMs: BRANCH_LOAD_TIMEOUT_MS }])
     expect(selectBranchLoading(retried.state, "a")).toBe(false)
 
     const ok = run(retried.state, { type: "load.succeeded", key: "a", attempt: 3 })
@@ -64,6 +64,7 @@ describe("inbox branch machine", () => {
       type: "load.start",
       key: "k5",
       attempt: 6,
+      initial: true,
       timeoutMs: BRANCH_LOAD_TIMEOUT_MS,
     })
 
@@ -71,7 +72,7 @@ describe("inbox branch machine", () => {
 
     expect(hung.effects).toEqual([
       { type: "retry.schedule", key: "k2", attempt: 7, delayMs: 1_000 },
-      { type: "load.start", key: "k6", attempt: 8, timeoutMs: BRANCH_LOAD_TIMEOUT_MS },
+      { type: "load.start", key: "k6", attempt: 8, initial: true, timeoutMs: BRANCH_LOAD_TIMEOUT_MS },
     ])
     expect(selectBranchLoading(hung.state, "k2")).toBe(false)
 
@@ -104,8 +105,8 @@ describe("inbox branch machine", () => {
 
     expect(woken.effects).toEqual([
       { type: "timer.clear", attempt: 8 },
-      { type: "load.start", key: "a", attempt: 10, timeoutMs: BRANCH_LOAD_TIMEOUT_MS },
-      { type: "load.start", key: "b", attempt: 11, timeoutMs: BRANCH_LOAD_TIMEOUT_MS },
+      { type: "load.start", key: "a", attempt: 10, initial: false, timeoutMs: BRANCH_LOAD_TIMEOUT_MS },
+      { type: "load.start", key: "b", attempt: 11, initial: false, timeoutMs: BRANCH_LOAD_TIMEOUT_MS },
     ])
     expect(entry(woken.state, "c")).toEqual(entry(failed, "c"))
     expect(selectBranchLoading(woken.state, "a")).toBe(false)

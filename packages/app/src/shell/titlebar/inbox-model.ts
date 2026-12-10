@@ -18,6 +18,7 @@ import { errorMessage } from "@/shell/layout/helpers"
 import { showToast } from "@/shell/notifications/toast"
 import { workingSince } from "./inbox-working"
 import {
+  BRANCH_STARTUP_DELAY_MS,
   INITIAL_INBOX_BRANCH_STATE,
   selectBranchLoading,
   transitionInboxBranch,
@@ -353,10 +354,15 @@ export function createSessionInbox(options: { archived?: boolean } = {}) {
       }, effect.timeoutMs),
     )
     // A synchronous throw rejects too, so every attempt settles into an event.
-    void Promise.try(() => {
+    // A synchronous throw rejects too, so every attempt settles into an event. First lookups wait out the
+    // startup burst before running git; a wait that ends after disposal settles into the disposed machine,
+    // which ignores it, so no lookup runs for a view that is already gone.
+    void Promise.try(async () => {
       const entry = branchTargets.get(effect.key)
 
       if (!entry) throw new Error(`No inbox row for location ${effect.key}`)
+      if (effect.initial) await new Promise<void>((resolve) => setTimeout(resolve, BRANCH_STARTUP_DELAY_MS))
+      if (branchState().status === "disposed") throw new Error("Branch load disposed")
       const location = entry.ctx.data.location
 
       return (
