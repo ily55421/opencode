@@ -11,6 +11,8 @@ import { Menu } from "@opencode/ui/menu"
 import { Tooltip } from "@opencode/ui/tooltip"
 import { useTheme } from "@opencode/ui/theme"
 import { useDialog } from "@opencode/ui/context/dialog"
+import { Button } from "@opencode/ui/button"
+import { Dialog, DialogFooter, DialogHeader, DialogTitleGroup } from "@opencode/ui/dialog"
 import { SessionProgressIndicatorV2 } from "@opencode/session-ui/v2/session-progress-indicator-v2"
 import { useQuery } from "@tanstack/solid-query"
 import { useLocation, useNavigate } from "@solidjs/router"
@@ -109,6 +111,7 @@ export function WorkspaceSidebar() {
   const theme = useTheme()
   const pickDirectory = useDirectoryPicker()
   const home = createHomeController()
+  const dialog = useDialog()
   const actions = createProjectActions()
 
   // Pinned workspaces sort above the recency ordering; the pin is client-local by design: a project
@@ -292,6 +295,28 @@ export function WorkspaceSidebar() {
     return at >= 0 && segments[at + 1] === sessionID
   }
 
+  // Every group starts collapsed except the one the restored route belongs to, so the rail opens as a
+  // short list of workspaces instead of a wall of session rows. An explicit toggle always wins.
+  const [initialGroup, setInitialGroup] = createSignal<string>()
+  createEffect(() => {
+    if (initialGroup() !== undefined) return
+    const list = groups()
+
+    if (!list.length) return
+    const draft = activeDraft()
+    const group = draft
+      ? list.find((item) =>
+          [item.project.worktree, ...(item.project.sandboxes ?? [])].some(
+            (directory) => pathKey(directory) === drafts().find((entry) => entry.id === draft)?.directory,
+          ),
+        )
+      : list.find((item) => item.sessions.some((record) => selected(record.session.id)))
+
+    if (group) setInitialGroup(group.key)
+  })
+  const isCollapsed = (key: string) =>
+    state.collapsed[key] ?? (initialGroup() !== undefined ? key !== initialGroup() : true)
+
   // The Settings tab currently on screen, so the bottom nav marks the row that owns it. A project page has no root tab.
   const activePage = createMemo(() => {
     const view = settings.view()
@@ -327,6 +352,29 @@ export function WorkspaceSidebar() {
     const conn = home.server.focused()
 
     if (conn) home.project.openProjectNewSession(conn, group.project.worktree)
+  }
+
+  // Deletes the workspace's sidebar record (not its files or sessions): unpins it, forgets it locally
+  // like Archive, and closes its tabs so nothing keeps it in the used list.
+  const removeWorkspace = (group: WorkspaceGroup) => {
+    const conn = focusedConn()
+
+    if (!conn) return
+    if (pinnedSet().has(group.key)) togglePin(group.key)
+    actions.hide(conn, group.project)
+    const directories = new Set(
+      [group.project.worktree, ...(group.project.sandboxes ?? [])].map((directory) => pathKey(directory)),
+    )
+    const sessions = new Set(group.sessions.map((record) => record.session.id))
+
+    for (const tab of [...tabs.store]) {
+      const matches =
+        tab.type === "draft" ? directories.has(pathKey(tab.directory)) : sessions.has(tab.sessionId)
+
+      if (!matches) continue
+      const index = tabs.store.findIndex((item) => item === tab)
+      if (index >= 0) tabs.closeTab(index)
+    }
   }
 
   return (
@@ -410,10 +458,10 @@ export function WorkspaceSidebar() {
                       <button
                         type="button"
                         class="flex h-full min-w-0 flex-1 items-center gap-1.5 ps-1.5 pe-1 text-start focus-visible:outline-none"
-                        onClick={() => setState("collapsed", group.key, (value) => !value)}
+                        onClick={() => setState("collapsed", group.key, !isCollapsed(group.key))}
                       >
                         <Icon
-                          name={state.collapsed[group.key] ? "chevron-right" : "chevron-down"}
+                          name={isCollapsed(group.key) ? "chevron-right" : "chevron-down"}
                           size="small"
                           class="shrink-0 text-v2-icon-icon-faint"
                         />
@@ -505,12 +553,22 @@ export function WorkspaceSidebar() {
                             >
                               {language.t("workspace.sidebar.archive")}
                             </Menu.Item>
+                            <Menu.Item
+                              data-variant="critical"
+                              onSelect={() =>
+                                dialog.show(() => (
+                                  <DeleteWorkspaceDialog name={group.name} onConfirm={() => removeWorkspace(group)} />
+                                ))
+                              }
+                            >
+                              {language.t("workspace.sidebar.deleteRecord")}
+                            </Menu.Item>
                           </Menu.Context.Content>
                         )}
                       </Show>
                     </Menu.Context.Portal>
                   </Menu.Context>
-                    <Show when={!state.collapsed[group.key]}>
+                    <Show when={!isCollapsed(group.key)}>
                       <div class="mt-0.5 flex flex-col gap-px ps-6">
                         <For each={draftsFor(group)}>
                           {(draft) => (
@@ -658,10 +716,41 @@ function SidebarNavItem(props: {
   )
 }
 
+function DeleteWorkspaceDialog(props: { name: string; onConfirm: () => void }) {
+  const dialog = useDialog()
+  const language = useLanguage()
+
+  return (
+    <Dialog fit>
+      <DialogHeader hideClose>
+        <DialogTitleGroup
+          title={language.t("workspace.sidebar.deleteRecord.title")}
+          description={language.t("workspace.sidebar.deleteRecord.confirm", { name: props.name })}
+        />
+      </DialogHeader>
+      <DialogFooter>
+        <Button variant="ghost" autofocus onClick={() => dialog.close()}>
+          {language.t("common.cancel")}
+        </Button>
+        <Button
+          variant="danger"
+          onClick={() => {
+            dialog.close()
+            props.onConfirm()
+          }}
+        >
+          {language.t("session.delete.button")}
+        </Button>
+      </DialogFooter>
+    </Dialog>
+  )
+}
+
 /**
  * One session in the rail. It carries what the top bar's tab strip used to own: the busy and unread marks, the
  * close control for an open tab, and the rename and delete menu, so the rail is the only place a session is switched.
  */
+
 function WorkspaceSessionRow(props: {
   record: HomeSessionRecord
   serverKey: ServerConnection.Key
@@ -791,6 +880,22 @@ function WorkspaceSessionRow(props: {
           </Menu.Context.Content>
         </Menu.Context.Portal>
       </Menu.Context>
+      <IconButton
+        type="button"
+        variant="ghost-muted"
+        size="small"
+        class="shrink-0 transition-opacity group-hover/session:pointer-events-auto group-hover/session:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100"
+        classList={{
+          "opacity-100": props.selected,
+          "pointer-events-none opacity-0": !props.selected,
+        }}
+        icon={<Icon name="trash" size="small" />}
+        aria-label={language.t("session.delete.title")}
+        onClick={(event: MouseEvent) => {
+          event.stopPropagation()
+          dialog.show(() => <DeleteSessionDialog server={props.serverKey} session={() => props.record.session} />)
+        }}
+      />
       <Show when={tab()}>
         <IconButton
           type="button"
