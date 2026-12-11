@@ -169,7 +169,9 @@ export function createTimelineCache(
         }
       }, owner),
     {
-      maxEntries: 16,
+      // Retained views make repeat switches cheap (no projection or remount); 16 was small enough
+      // that cycling through a few dozen sessions evicted every other one back to a full remount.
+      maxEntries: 64,
       dispose: (entry, key) => {
         entry.dispose()
 
