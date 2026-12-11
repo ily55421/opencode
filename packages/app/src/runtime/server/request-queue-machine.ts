@@ -15,6 +15,9 @@ export const REQUEST_STALL_COOLDOWN_MS = 10_000
 
 const slowRequestPaths = ["/api/vcs", "/api/worktree"]
 
+// Catalogs a composer cannot be used without; a click that opens one must not queue behind background syncs.
+const catalogPaths = ["/api/location", "/api/provider", "/api/model", "/api/agent", "/api/skill", "/api/command", "/api/mcp", "/api/integration", "/api/reference"]
+
 export type RequestQueueConfig = {
   readonly limit: number
   readonly slowLimit: number
@@ -148,8 +151,9 @@ export function isRequestInflight(state: RequestQueueState, id: number) {
 
 /**
  * The event stream bypasses the queue. Writes and the first transcript page go first: the page is the
- * content the window is showing, so it must not wait behind indexes. Session lists come next, then
- * location reads. Older pages and filtered indexes keep background priority.
+ * content the window is showing, so it must not wait behind indexes. Session lists and the location
+ * catalogs a composer needs (providers, models, agents, skills, commands) come next. Older pages and
+ * filtered indexes keep background priority.
  */
 export function classifyRequest(method: string, url: URL): RequestClassification {
   const pathname = url.pathname
@@ -168,7 +172,7 @@ export function classifyRequest(method: string, url: URL): RequestClassification
     bypass: false,
     slow: slowRequestPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`)),
     setup: method === "POST" && pathname === "/api/worktree",
-    priority: method !== "GET" || initialMessages ? 2 : pathname === "/api/session" ? 1 : 0,
+    priority: method !== "GET" || initialMessages ? 2 : pathname === "/api/session" || catalogPaths.some((path) => pathname === path || pathname.startsWith(`${path}/`)) ? 1 : 0,
   }
 }
 
