@@ -97,7 +97,7 @@ const tabsModuleLoadedAt = Date.now()
  * then stagger by tab order. A tab that goes inactive long after launch keeps the plain stagger.
  */
 export function inactiveTabWarmupDelay(index: number) {
-  return Math.max(300 + Math.max(index, 0) * 100, 2_500 - (Date.now() - tabsModuleLoadedAt))
+  return Math.max(300 + Math.max(index, 0) * 200, 6_000 - (Date.now() - tabsModuleLoadedAt))
 }
 
 /** Whether the route shows this tab, including a session tab that shows one of its child sessions. */
