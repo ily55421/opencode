@@ -137,6 +137,11 @@ function SessionTabUpkeep(props: {
       return current ? { id: props.tab.sessionId, ctx: current } : undefined
     },
     ({ id, ctx }) => {
+      // A record the session list already delivered needs no fetch: resolving it here would re-sync
+      // every restored tab behind the visible session at launch.
+      const known = ctx.data.session.get(id)
+
+      if (known && !props.isCurrent()) return Promise.resolve(known)
       const warmup = props.isCurrent()
         ? Promise.resolve()
         : new Promise<void>((resolve) =>
@@ -195,6 +200,11 @@ function SessionTabUpkeep(props: {
     const running = [props.tab.sessionId, ...current.data.session.family(props.tab.sessionId)].some(
       (sessionID) => current.data.session.status(sessionID) === "running",
     )
+
+    // An idle tab needs no warm-up: the event stream already keeps its status and inbox current, and
+    // syncing every restored tab at launch saturates the request queue for tens of seconds behind the
+    // visible session. Running tabs still warm up so a waiting permission or form is ready to surface.
+    if (!running) return
 
     const index = tabs.store.findIndex((item) => tabKey(item) === key)
 

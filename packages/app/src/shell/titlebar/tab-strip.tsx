@@ -258,6 +258,11 @@ function SessionTabEntry(
       (sessionID) => ctx.data.session.status(sessionID) === "running",
     )
 
+    // An idle tab needs no warm-up: the event stream already keeps its status and inbox current, and
+    // syncing every restored tab at launch saturates the request queue for tens of seconds behind the
+    // visible session. Running tabs still warm up so a waiting permission or form is ready to surface.
+    if (!running) return
+
     const timer = window.setTimeout(
       () =>
         void Promise.allSettled([
